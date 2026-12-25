@@ -1,0 +1,78 @@
+.PHONY: help \
+	prepare-data export-model parity-fixture \
+	test-python test-go test-parity test \
+	score-entity score-cycle \
+	docker-build docker-run health
+
+PYTHON ?= python3
+PYTEST ?= pytest
+GO ?= go
+
+RAW_DATA ?= data/raw/train_FD001.txt
+FEATURES_CSV ?= data/processed/features.csv
+MODEL_JSON ?= artifacts/model.json
+FIXTURE_JSON ?= cmd/server/testdata/parity_fixture.json
+
+WINDOW ?= 5
+FAULT_HORIZON ?= 20
+MIN_PRECISION ?= 0.70
+MIN_RECALL ?= 0.85
+
+ENTITY_ID ?= ENG-042
+ROW_IDX ?= -1
+ADDR ?= :8080
+SERVER_URL ?= http://localhost:8080
+IMAGE_NAME ?= medequip-guard:latest
+
+help:
+	@grep -E '^[a-zA-Z0-9_-]+:.*##' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "  %-18s %s\n", $$1, $$2}'
+
+prepare-data: ## Prepare FD001 features CSV with RUL fault labels
+	PYTHONPATH=. $(PYTHON) -m ml.prepare_data \
+		--input "$(RAW_DATA)" \
+		--output "$(FEATURES_CSV)" \
+		--fault-horizon "$(FAULT_HORIZON)"
+
+export-model: ## Train LogisticRegression, tune threshold on validation split, export model.json
+	PYTHONPATH=. $(PYTHON) -m ml.export_model \
+		--input "$(FEATURES_CSV)" \
+		--output "$(MODEL_JSON)" \
+		--window "$(WINDOW)" \
+		--min-precision "$(MIN_PRECISION)" \
+		--min-recall "$(MIN_RECALL)"
+
+parity-fixture: ## Regenerate deterministic scikit-learn parity fixture for Go tests
+	PYTHONPATH=. $(PYTHON) -m ml.generate_parity_fixture --output "$(FIXTURE_JSON)"
+
+test-python: ## Run Python unit tests
+	PYTHONPATH=. $(PYTEST) -q
+
+test-go: ## Run Go unit and parity tests
+	$(GO) test -v ./...
+
+test-parity: ## Run only the Go sklearn parity test
+	$(GO) test -v ./cmd/server -run TestPredictProbabilityMatchesSklearnFixture
+
+test: test-python test-go ## Run Python and Go test suites
+
+score-cycle: ## Score a single entity cycle (ENTITY_ID=ENG-042 ROW_IDX=-1) against /predict
+	@PYTHONPATH=. $(PYTHON) -m ml.score_cycle \
+		--entity-id "$(ENTITY_ID)" \
+		--row-idx "$(ROW_IDX)" \
+		--window "$(WINDOW)" \
+		--features-csv "$(FEATURES_CSV)" \
+		--server-url "$(SERVER_URL)"
+
+score-entity: ## Compare first (0) vs final (-1) cycle on ENTITY_ID against /predict
+	@for idx in 0 -1; do \
+		$(MAKE) --no-print-directory score-cycle ENTITY_ID="$(ENTITY_ID)" ROW_IDX="$$idx"; \
+	done
+
+docker-build: ## Build MedEquipGuard Docker image
+	docker build -t "$(IMAGE_NAME)" .
+
+docker-run: ## Run MedEquipGuard container on ADDR (default :8080)
+	docker run --rm -p "$${ADDR#:}:8080" -e ADDR=":8080" -e MODEL_PATH="/app/artifacts/model.json" "$(IMAGE_NAME)"
+
+health: ## Check /health endpoint
+	@curl -sf "$(SERVER_URL)/health" | jq .
