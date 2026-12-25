@@ -20,11 +20,16 @@ def feature_columns(window: int = 5) -> list[str]:
 
 def build_features(df: pd.DataFrame, window: int = 5) -> pd.DataFrame:
     """Compute leak-free per-entity rolling and delta features."""
-    missing = REQUIRED_COLS - set(df.columns)
+    work = df.copy()
+    if "cycle_or_step" not in work.columns and "cycle" in work.columns:
+        work = work.rename(columns={"cycle": "cycle_or_step"})
+
+    missing = REQUIRED_COLS - set(work.columns)
     if missing:
         raise ValueError(f"Missing required columns: {sorted(missing)}")
 
-    work = df.sort_values(["entity_id", "cycle_or_step"]).copy()
+    work = work.sort_values(["entity_id", "cycle_or_step"]).copy()
+
     work["cycle_or_step"] = pd.to_numeric(work["cycle_or_step"], errors="raise")
     for col in SENSOR_COLS:
         work[col] = pd.to_numeric(work[col], errors="raise")
