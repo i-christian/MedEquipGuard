@@ -45,7 +45,7 @@ parity-fixture: ## Regenerate deterministic scikit-learn parity fixture for Go t
 	PYTHONPATH=. $(PYTHON) -m ml.generate_parity_fixture --output "$(FIXTURE_JSON)"
 
 test-python: ## Run Python unit tests
-	PYTHONPATH=. $(PYTEST) -q
+	PYTHONPATH=. $(PYTEST) -q -vv -s -l -rA
 
 test-go: ## Run Go unit and parity tests
 	$(GO) test -v ./...
