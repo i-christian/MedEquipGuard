@@ -71,12 +71,13 @@ score-cycle: ## Score a single entity cycle (ENTITY_ID=ENG-042 ROW_IDX=-1) again
 		--row-idx "$(ROW_IDX)" \
 		--window "$(WINDOW)" \
 		--features-csv "$(FEATURES_CSV)" \
-		--server-url "$(SERVER_URL)"
+		--server-url "$(SERVER_URL)" | jq .
+
 
 score-entity: ## Compare first (0) vs final (-1) cycle on ENTITY_ID against /predict
 	@for idx in 0 -1; do \
 		$(MAKE) --no-print-directory score-cycle ENTITY_ID="$(ENTITY_ID)" ROW_IDX="$$idx"; \
-	done
+	done | jq .
 
 docker-build: ## Build MedEquipGuard Docker image
 	docker build -t "$(IMAGE_NAME)" .
