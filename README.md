@@ -31,6 +31,7 @@ flowchart LR
     A -.->|"loaded on startup"| ENG
     API --> ENG --> API
 
+
 ```
 
 ## Request & Scoring Flow
@@ -48,6 +49,7 @@ sequenceDiagram
     Scorer-->>GoAPI: Risk score [0.0 - 1.0] & alert flag
     GoAPI-->>Client: 200 OK { entity_id, fault_probability, alert, threshold, model_version }
 
+
 ```
 
 ## Dataset & RUL Alignment
@@ -59,7 +61,7 @@ sequenceDiagram
 * **Sensor Validation:** Checks required metadata (`unit_id`, `cycle`) and sensor columns (`sensor_1`–`sensor_3` by default) for presence, numeric coercion, and finiteness
 * **Feature Compatibility:** `ml/features.py` normalizes `cycle` to `cycle_or_step` when needed so both raw/processed CSVs and scoring scripts work consistently
 * **Target Definition:** `target_fault = 1` when remaining useful life (RUL) is within `--fault-horizon` cycles (default `20`)
-* **Data Hygiene:** Keep raw and processed CSVs in `data/raw/` and `data/processed/` (gitignored); do not commit large archives, generated `artifacts/*.json` files, or `artifacts/plots/`.
+* **Data Hygiene:** Keeps raw and processed CSVs in `data/raw/` and `data/processed/`
 
 ## Project Layout
 
@@ -68,21 +70,21 @@ medequip-guard/
 ├── README.md
 ├── Makefile                # Automation for data prep, plots, parity, tests, scoring, Docker
 ├── pyproject.toml          # pytest pythonpath/testpaths config
-├── go.mod                  # module medequip-guard
+├── go.mod                  # module MedEquipGuard
 ├── Dockerfile
 ├── ml/
 │   ├── __init__.py
 │   ├── requirements.txt
 │   ├── prepare_data.py     # Loads & validates C-MAPSS train/test + RUL ground truth
-│   ├── features.py         # Single source of truth for rolling & delta features
-│   ├── train.py            # Group split & baseline vs. HGB evaluation
-│   ├── export_model.py     # Exports LogisticRegression artifact for Go
-│   ├── generate_parity_fixture.py
-│   ├── visualise.py        # Trajectory, correlation, calibration, PR, CM & parity plots
-│   ├── score_cycle.py      # CLI scorer for /predict endpoint checks
-│   └── tests/
-│       ├── test_prepare_data.py
-│       └── test_pipeline.py
+   ├── features.py         # Single source of truth for rolling & delta features
+   ├── train.py            # Group split & baseline vs. HGB evaluation
+   ├── export_model.py     # Exports LogisticRegression artifact for Go
+   ├── generate_parity_fixture.py
+   ├── visualise.py        # Trajectory, correlation, calibration, PR, CM & parity plots
+   ├── score_cycle.py      # CLI scorer for /predict endpoint checks
+   └── tests/
+       ├── test_prepare_data.py
+       └── test_pipeline.py
 ├── cmd/
 │   └── server/
 │       ├── main.go         # Go HTTP server & inference handler
@@ -94,17 +96,45 @@ medequip-guard/
 │   └── processed/          # features.csv, test_features.csv (gitignored)
 └── artifacts/              # Generated model.json, metrics.json & plots/ (gitignored)
 
+
 ```
 
 ## Setup, Run, and Testing
 
 ### 1. Python Dependencies & Dataset (`FD001`)
 
-This project uses system `python3` and `pytest` by default in the `Makefile` (override `PYTHON` or `PYTEST` if you use a dedicated virtualenv):
+This project uses system `python3` and `pytest` by default in the `Makefile` (override `PYTHON` or `PYTEST` if you use a dedicated virtualenv).
+
+#### Prerequisites
+
+* Ubuntu 24.04
+* `jq` (required by `make health`, `make score-cycle`, and `make score-entity` to format JSON responses)
+* `python3` and `pytest`
+* `golang` 1.27
+
+#### Environment Setup
+
+Install `jq` and verify your CLI tools first so the `Makefile` recipes work without JSON formatting errors:
 
 ```bash
+sudo apt-get update
+sudo apt-get install -y jq python3-pip python3-pytest
+
+# Verify Go, Python, and jq
+go version
+python3 --version
+jq --version
+
+# Install Python ML dependencies
 python3 -m pip install -r ml/requirements.txt
 
+```
+
+> If you prefer an isolated Python environment, keep `venv` outside the default `Makefile` path or run with `PYTHON=.venv/bin/python PYTEST=.venv/bin/pytest`.
+
+#### Dataset Preparation & Feature Extraction
+
+```bash
 mkdir -p data/raw
 # Extract CMAPSSData.zip into /tmp/cmapss, then copy FD001 files:
 cp /tmp/cmapss/train_FD001.txt /tmp/cmapss/test_FD001.txt /tmp/cmapss/RUL_FD001.txt data/raw/
