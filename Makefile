@@ -1,9 +1,10 @@
 .PHONY: help \
-	prepare-data export-model parity-fixture \
+	prepare-data export-model parity-fixture plots \
 	test-python test-go test-parity test \
 	score-entity score-cycle \
 	docker-build docker-run health
 
+PLOTS_DIR ?= artifacts/plots
 PYTHON ?= python3
 PYTEST ?= pytest
 GO ?= go
@@ -43,6 +44,15 @@ export-model: ## Train LogisticRegression, tune threshold on validation split, e
 
 parity-fixture: ## Regenerate deterministic scikit-learn parity fixture for Go tests
 	PYTHONPATH=. $(PYTHON) -m ml.generate_parity_fixture --output "$(FIXTURE_JSON)"
+
+plots: ## Generate diagnostic and parity residual plots
+	PYTHONPATH=. $(PYTHON) -m ml.visualise \
+		--features-csv "$(FEATURES_CSV)" \
+		--model-json "$(MODEL_JSON)" \
+		--fixture-json "$(FIXTURE_JSON)" \
+		--entity-id "$(ENTITY_ID)" \
+		--window "$(WINDOW)" \
+		--out-dir "$(PLOTS_DIR)"
 
 test-python: ## Run Python unit tests
 	PYTHONPATH=. $(PYTEST) -q -vv -s -l -rA
