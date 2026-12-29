@@ -1,10 +1,9 @@
 .PHONY: help \
-	fetch-data \
+	fetch-data verify-data \
 	prepare-data export-model parity-fixture plots \
 	test-python test-go test-parity test \
 	score-entity score-cycle \
 	docker-build docker-run health
-
 
 PLOTS_DIR ?= artifacts/plots
 PYTHON ?= python3
@@ -17,6 +16,22 @@ CMAPSS_WORK_DIR ?= /tmp/cmapss
 FEATURES_CSV ?= data/processed/features.csv
 MODEL_JSON ?= artifacts/model.json
 FIXTURE_JSON ?= cmd/server/testdata/parity_fixture.json
+
+SHA256SUMS_FILE ?=
+STRICT_SHA256 ?= 0
+FD001_TRAIN_SHA256 ?=
+FD001_TEST_SHA256 ?=
+FD001_RUL_SHA256 ?=
+VERIFY_BEFORE_PREPARE ?= 0
+
+FETCH_ENV = \
+	WORK_DIR="$(CMAPSS_WORK_DIR)" \
+	RAW_DIR="$(RAW_DIR)" \
+	SHA256SUMS_FILE="$(SHA256SUMS_FILE)" \
+	STRICT_SHA256="$(STRICT_SHA256)" \
+	FD001_TRAIN_SHA256="$(FD001_TRAIN_SHA256)" \
+	FD001_TEST_SHA256="$(FD001_TEST_SHA256)" \
+	FD001_RUL_SHA256="$(FD001_RUL_SHA256)"
 
 WINDOW ?= 5
 FAULT_HORIZON ?= 20
@@ -32,10 +47,14 @@ IMAGE_NAME ?= medequip-guard:latest
 help:
 	@grep -E '^[a-zA-Z0-9_-]+:.*##' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "  %-18s %s\n", $$1, $$2}'
 
-fetch-data: ## Downloads and extracts data
-	WORK_DIR="$(CMAPSS_WORK_DIR)" RAW_DIR="$(RAW_DIR)" bash scripts/fetch_cmapss.sh
+fetch-data: ## Download and extract CMAPSSData.zip into data/raw/
+	$(FETCH_ENV) VERIFY_ONLY=0 bash scripts/fetch_cmapss.sh
+
+verify-data: ## Verify FD001 file presence and optional SHA-256 checksums
+	$(FETCH_ENV) VERIFY_ONLY=1 bash scripts/fetch_cmapss.sh
 
 prepare-data: ## Prepare FD001 features CSV with RUL fault labels
+	@if [ "$(VERIFY_BEFORE_PREPARE)" = "1" ]; then $(MAKE) --no-print-directory verify-data; fi
 	PYTHONPATH=. $(PYTHON) -m ml.prepare_data \
 		--input "$(RAW_DATA)" \
 		--output "$(FEATURES_CSV)" \
@@ -79,7 +98,6 @@ score-cycle: ## Score a single entity cycle (ENTITY_ID=ENG-042 ROW_IDX=-1) again
 		--window "$(WINDOW)" \
 		--features-csv "$(FEATURES_CSV)" \
 		--server-url "$(SERVER_URL)" | jq .
-
 
 score-entity: ## Compare first (0) vs final (-1) cycle on ENTITY_ID against /predict
 	@for idx in 0 -1; do \

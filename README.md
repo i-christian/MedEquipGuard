@@ -31,7 +31,6 @@ flowchart LR
     A -.->|"loaded on startup"| ENG
     API --> ENG --> API
 
-
 ```
 
 ## Request & Scoring Flow
@@ -49,13 +48,17 @@ sequenceDiagram
     Scorer-->>GoAPI: Risk score [0.0 - 1.0] & alert flag
     GoAPI-->>Client: 200 OK { entity_id, fault_probability, alert, threshold, model_version }
 
-
 ```
 
 ## Dataset & RUL Alignment
 
 * **Dataset:** NASA C-MAPSS Turbofan Engine Degradation Simulation (`FD001` — `train_FD001.txt`, `test_FD001.txt`, `RUL_FD001.txt`)
 * **Source:** NASA Prognostics Center of Excellence (PCoE) / `CMAPSSData.zip`
+* Dataset page: [NASA C-MAPSS Jet Engine Simulated Data](https://data.nasa.gov/dataset/cmapss-jet-engine-simulated-data)
+* Direct download: [CMAPSSData.zip resource](https://data.nasa.gov/docs/legacy/CMAPSSData.zip)
+* Mirror: [Kaggle — NASA Turbofan Engine Degradation Simulation](https://www.kaggle.com/datasets/bishals098/nasa-turbofan-engine-degradation-simulation/code)
+
+
 * **Training RUL:** `max_cycle - cycle` per unit
 * **Test RUL Alignment:** When `--rul-file` is provided, computes `terminal_rul + (max_cycle - cycle)` per unit and fails fast on row-count mismatches or missing unit ground truth
 * **Sensor Validation:** Checks required metadata (`unit_id`, `cycle`) and sensor columns (`sensor_1`–`sensor_3` by default) for presence, numeric coercion, and finiteness
@@ -68,23 +71,25 @@ sequenceDiagram
 ```text
 medequip-guard/
 ├── README.md
-├── Makefile                # Automation for data prep, plots, parity, tests, scoring, Docker
+├── Makefile                # Automation for data fetch/prep, plots, parity, tests, scoring, Docker
 ├── pyproject.toml          # pytest pythonpath/testpaths config
 ├── go.mod                  # module MedEquipGuard
 ├── Dockerfile
+├── scripts/
+│   └── fetch_cmapss.sh     # Downloads and extracts CMAPSSData.zip into data/raw/
 ├── ml/
 │   ├── __init__.py
 │   ├── requirements.txt
 │   ├── prepare_data.py     # Loads & validates C-MAPSS train/test + RUL ground truth
-   ├── features.py         # Single source of truth for rolling & delta features
-   ├── train.py            # Group split & baseline vs. HGB evaluation
-   ├── export_model.py     # Exports LogisticRegression artifact for Go
-   ├── generate_parity_fixture.py
-   ├── visualise.py        # Trajectory, correlation, calibration, PR, CM & parity plots
-   ├── score_cycle.py      # CLI scorer for /predict endpoint checks
-   └── tests/
-       ├── test_prepare_data.py
-       └── test_pipeline.py
+│   ├── features.py         # Single source of truth for rolling & delta features
+│   ├── train.py            # Group split & baseline vs. HGB evaluation
+│   ├── export_model.py     # Exports LogisticRegression artifact for Go
+│   ├── generate_parity_fixture.py
+│   ├── visualise.py        # Trajectory, correlation, calibration, PR, CM & parity plots
+│   ├── score_cycle.py      # CLI scorer for /predict endpoint checks
+│   └── tests/
+│       ├── test_prepare_data.py
+│       └── test_pipeline.py
 ├── cmd/
 │   └── server/
 │       ├── main.go         # Go HTTP server & inference handler
@@ -95,7 +100,6 @@ medequip-guard/
 │   ├── raw/                # train_FD001.txt, test_FD001.txt, RUL_FD001.txt (gitignored)
 │   └── processed/          # features.csv, test_features.csv (gitignored)
 └── artifacts/              # Generated model.json, metrics.json & plots/ (gitignored)
-
 
 ```
 
@@ -108,21 +112,24 @@ This project uses system `python3` and `pytest` by default in the `Makefile` (ov
 #### Prerequisites
 
 * Ubuntu 24.04
+* `make` (GNU Make for running repository targets)
 * `jq` (required by `make health`, `make score-cycle`, and `make score-entity` to format JSON responses)
+* `curl` or `wget`, plus `unzip` (required by `make fetch-data` / `scripts/fetch_cmapss.sh`)
 * `python3` and `pytest`
 * `golang` 1.27
 
 #### Environment Setup
 
-Install `jq` and verify your CLI tools first so the `Makefile` recipes work without JSON formatting errors:
+Install `make`, `jq`, and archive utilities, then verify your CLI tools first so the `Makefile` recipes work without JSON formatting errors:
 
 ```bash
 sudo apt-get update
-sudo apt-get install -y jq python3-pip python3-pytest
+sudo apt-get install -y make jq unzip curl python3-pip python3-pytest
 
-# Verify Go, Python, and jq
+# Verify Go, Python, Make, and jq
 go version
 python3 --version
+make --version
 jq --version
 
 # Install Python ML dependencies
@@ -135,9 +142,8 @@ python3 -m pip install -r ml/requirements.txt
 #### Dataset Preparation & Feature Extraction
 
 ```bash
-mkdir -p data/raw
-# Extract CMAPSSData.zip into /tmp/cmapss, then copy FD001 files:
-cp /tmp/cmapss/train_FD001.txt /tmp/cmapss/test_FD001.txt /tmp/cmapss/RUL_FD001.txt data/raw/
+# Download and extract CMAPSSData.zip, copying FD001 files to data/raw/
+make fetch-data
 
 # Training features
 make prepare-data
@@ -150,6 +156,8 @@ PYTHONPATH=. python3 -m ml.prepare_data \
   --fault-horizon 20
 
 ```
+
+If NASA's direct download requires interactive auth or is temporarily unreachable, download `CMAPSSData.zip` manually from the [Kaggle mirror](https://www.kaggle.com/datasets/bishals098/nasa-turbofan-engine-degradation-simulation/code) or [NASA dataset page](https://data.nasa.gov/dataset/cmapss-jet-engine-simulated-data), place it at `/tmp/cmapss/CMAPSSData.zip`, and run `CMAPSS_URL=file:///tmp/cmapss/CMAPSSData.zip make fetch-data`.
 
 ### 2. Train, Export Artifact, Verify Parity & Generate Plots
 
@@ -221,6 +229,7 @@ Example output (`ENG-042`, `logreg-v0.3.0`, threshold `0.75`):
 | Target | Purpose | Key Overrides |
 | --- | --- | --- |
 | `make help` | List targets and descriptions | — |
+| `make fetch-data` | Download and extract `CMAPSSData.zip`, stage `FD001` in `data/raw/` | `CMAPSS_URL`, `CMAPSS_WORK_DIR`, `RAW_DIR` |
 | `make prepare-data` | Build features CSV with RUL fault labels | `RAW_DATA`, `FEATURES_CSV`, `FAULT_HORIZON` |
 | `make export-model` | Train `LogisticRegression`, tune threshold, export `model.json` | `MODEL_JSON`, `WINDOW`, `MIN_PRECISION`, `MIN_RECALL` |
 | `make parity-fixture` | Regenerate deterministic parity fixture | `FIXTURE_JSON` |
@@ -237,6 +246,7 @@ Example output (`ENG-042`, `logreg-v0.3.0`, threshold `0.75`):
 
 ```bash
 make help
+make fetch-data
 make test-python
 make test-go
 make test
@@ -244,3 +254,4 @@ make docker-build
 make docker-run
 
 ```
+
