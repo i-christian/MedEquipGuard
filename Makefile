@@ -1,15 +1,19 @@
 .PHONY: help \
+	fetch-data \
 	prepare-data export-model parity-fixture plots \
 	test-python test-go test-parity test \
 	score-entity score-cycle \
 	docker-build docker-run health
+
 
 PLOTS_DIR ?= artifacts/plots
 PYTHON ?= python3
 PYTEST ?= pytest
 GO ?= go
 
+RAW_DIR ?= data/raw
 RAW_DATA ?= data/raw/train_FD001.txt
+CMAPSS_WORK_DIR ?= /tmp/cmapss
 FEATURES_CSV ?= data/processed/features.csv
 MODEL_JSON ?= artifacts/model.json
 FIXTURE_JSON ?= cmd/server/testdata/parity_fixture.json
@@ -27,6 +31,9 @@ IMAGE_NAME ?= medequip-guard:latest
 
 help:
 	@grep -E '^[a-zA-Z0-9_-]+:.*##' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "  %-18s %s\n", $$1, $$2}'
+
+fetch-data: ## Downloads and extracts data
+	WORK_DIR="$(CMAPSS_WORK_DIR)" RAW_DIR="$(RAW_DIR)" bash scripts/fetch_cmapss.sh
 
 prepare-data: ## Prepare FD001 features CSV with RUL fault labels
 	PYTHONPATH=. $(PYTHON) -m ml.prepare_data \
